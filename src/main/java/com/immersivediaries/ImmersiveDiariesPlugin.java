@@ -34,6 +34,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
+import net.runelite.api.NPC;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.WorldView;
@@ -60,6 +61,8 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.ImageUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * WHAT: Immersive Diaries: a burst in each region's style when you finish an Achievement Diary task or tier.
@@ -81,6 +84,8 @@ import net.runelite.client.util.ImageUtil;
 )
 public class ImmersiveDiariesPlugin extends Plugin
 {
+	/** Logs at debug level only, as the Plugin Hub asks. */
+	private static final Logger LOG = LoggerFactory.getLogger(ImmersiveDiariesPlugin.class);
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
 	static final String PLUGIN_VERSION = "1.0.0";
 	/** Where the sidebar button sits among the others; higher goes lower down. */
@@ -105,8 +110,6 @@ public class ImmersiveDiariesPlugin extends Plugin
 	/** How many of the region's particles burst where the reward starts, and glints where it lands. */
 	static final int REWARD_BURST = 12;
 	static final int REWARD_GLINTS = 8;
-	/** How far in front of you a reward starts when nobody is handing it over, in local units. */
-	static final int IN_FRONT = 128;
 
 	/** The region and tier the Preview button shows on each click, so every region and every size gets a turn. */
 	static final String[][] PREVIEW_STEPS = {{"Varrock", "Easy"}, {"Desert", "Medium"}, {"Fremennik", "Hard"},
@@ -148,6 +151,46 @@ public class ImmersiveDiariesPlugin extends Plugin
 	private boolean bankOpen;
 	// Which region the Preview button shows next.
 	private int previewIndex;
+
+	/**
+	 * WHAT: Runs a piece of the plugin and catches anything unexpected, so one surprise can't break the game client.
+	 * FUNCTION: job.run() does the work inside a try. A RuntimeException (a bug, or game data that wasn't what we
+	 * expected) is caught and logged at debug level with what, the name of the step, so it can be traced without
+	 * filling anyone's log. Errors like running out of memory are not caught; those should never be hidden.
+	 * WHY: Every event and button goes through here. It's a visual-only plugin, so the right response to a surprise is
+	 * to skip that one effect and carry on.
+	 * PRE: what names the step, for the log.
+	 * POST: The job has run, or was skipped after an error.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private static void safely(String what, Runnable job)
+	{
+		try
+		{
+			job.run();
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Skipped {} after an error", what, e);
+		}
+	}
+
+	/**
+	 * WHAT: Runs a piece of the plugin on the client thread, inside safely().
+	 * FUNCTION: clientThread.invokeLater() moves the job to the client thread, where game data may be read, and
+	 * safely() catches anything unexpected there.
+	 * WHY: The panel's buttons run on Swing's thread, and shutting down tidies props that only the client thread may
+	 * touch.
+	 * PRE: Any thread.
+	 * POST: The job is queued.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void onClientThread(String what, Runnable job)
+	{
+		clientThread.invokeLater(() -> safely(what, job));
+	}
 
 	/**
 	 * WHAT: Gives RuneLite the plugin's settings.
@@ -214,7 +257,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 			clientToolbar.removeNavigation(navButton);
 		}
 		Props toClear = props;
-		clientThread.invokeLater(() ->
+		onClientThread("shutDown", () ->
 		{
 			if (toClear != null)
 			{
@@ -253,19 +296,22 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() == GameState.LOGGED_IN)
+		safely("onGameStateChanged", () ->
 		{
-			return;
-		}
-		if (props != null)
-		{
-			props.clear(null);
-		}
-		overlay.clear();
-		if (event.getGameState() != GameState.LOADING)
-		{
-			lastInventory = null;
-		}
+			if (event.getGameState() == GameState.LOGGED_IN)
+			{
+				return;
+			}
+			if (props != null)
+			{
+				props.clear(null);
+			}
+			overlay.clear();
+			if (event.getGameState() != GameState.LOADING)
+			{
+				lastInventory = null;
+			}
+		});
 	}
 
 	/**
@@ -282,27 +328,34 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
 	{
-		if (event.getType() != ChatMessageType.GAMEMESSAGE)
+		safely("onChatMessage", () ->
 		{
-			return;
-		}
-		Diaries.Completion c = Diaries.read(event.getMessage());
-		if (c == null)
-		{
-			return;
-		}
-		if (c.wholeTier && config.tierCeremony())
-		{
-			ceremony(c, false);
-		}
-		if (c.wholeTier && Diaries.isElite(c.tier) && config.regionComplete())
-		{
-			say(Diaries.regionCompleteText(c.region));
-		}
-		else if (!c.wholeTier && config.taskSparkle())
-		{
-			sparkle(c);
-		}
+			if (event.getType() != ChatMessageType.GAMEMESSAGE)
+			{
+				return;
+			}
+			Diaries.Completion c = Diaries.read(event.getMessage());
+			if (c == null)
+			{
+				return;
+			}
+			if (!c.wholeTier)
+			{
+				if (config.taskSparkle())
+				{
+					sparkle(c);
+				}
+				return;
+			}
+			if (config.tierCeremony())
+			{
+				ceremony(c);
+			}
+			if (Diaries.isElite(c.tier) && config.regionComplete())
+			{
+				say(Diaries.regionCompleteText(c.region));
+			}
+		});
 	}
 
 	/**
@@ -317,10 +370,13 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onWidgetLoaded(WidgetLoaded event)
 	{
-		if (event.getGroupId() == InterfaceID.BANKMAIN)
+		safely("onWidgetLoaded", () ->
 		{
-			bankOpen = true;
-		}
+			if (event.getGroupId() == InterfaceID.BANKMAIN)
+			{
+				bankOpen = true;
+			}
+		});
 	}
 
 	/**
@@ -335,10 +391,13 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onWidgetClosed(WidgetClosed event)
 	{
-		if (event.getGroupId() == InterfaceID.BANKMAIN)
+		safely("onWidgetClosed", () ->
 		{
-			bankOpen = false;
-		}
+			if (event.getGroupId() == InterfaceID.BANKMAIN)
+			{
+				bankOpen = false;
+			}
+		});
 	}
 
 	/**
@@ -354,29 +413,32 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
-		if (event.getContainerId() != InventoryID.INV)
+		safely("onItemContainerChanged", () ->
 		{
-			return;
-		}
-		Map<Integer, Integer> now = counts(event.getItemContainer());
-		Map<Integer, Integer> before = lastInventory;
-		lastInventory = now;
-		if (before == null || bankOpen || !config.rewardFlight())
-		{
-			return;
-		}
-		for (Map.Entry<Integer, Integer> e : now.entrySet())
-		{
-			if (e.getValue() > before.getOrDefault(e.getKey(), 0))
+			if (event.getContainerId() != InventoryID.INV)
 			{
-				String name = client.getItemDefinition(e.getKey()).getName();
-				String region = Diaries.rewardRegion(name);
-				if (region != null)
+				return;
+			}
+			Map<Integer, Integer> now = counts(event.getItemContainer());
+			Map<Integer, Integer> before = lastInventory;
+			lastInventory = now;
+			if (before == null || bankOpen || !config.rewardFlight())
+			{
+				return;
+			}
+			for (Map.Entry<Integer, Integer> e : now.entrySet())
+			{
+				if (e.getValue() > before.getOrDefault(e.getKey(), 0))
 				{
-					flyReward(e.getKey(), name, region);
+					String name = client.getItemDefinition(e.getKey()).getName();
+					String region = Diaries.rewardRegion(name);
+					if (region != null)
+					{
+						flyReward(e.getKey(), name, region);
+					}
 				}
 			}
-		}
+		});
 	}
 
 	/**
@@ -391,10 +453,13 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
-		if (props != null)
+		safely("onBeforeRender", () ->
 		{
-			props.update(seconds());
-		}
+			if (props != null)
+			{
+				props.update(seconds());
+			}
+		});
 	}
 
 	/**
@@ -410,24 +475,27 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!ImmersiveDiariesConfig.CONFIG_GROUP.equals(event.getGroup()) || !"showPanel".equals(event.getKey())
-			|| navButton == null)
+		safely("onConfigChanged", () ->
 		{
-			return;
-		}
-		if (config.showPanel())
-		{
-			clientToolbar.addNavigation(navButton);
-		}
-		else
-		{
-			clientToolbar.removeNavigation(navButton);
-		}
+			if (!ImmersiveDiariesConfig.CONFIG_GROUP.equals(event.getGroup()) || !"showPanel".equals(event.getKey())
+				|| navButton == null)
+			{
+				return;
+			}
+			if (config.showPanel())
+			{
+				clientToolbar.addNavigation(navButton);
+			}
+			else
+			{
+				clientToolbar.removeNavigation(navButton);
+			}
+		});
 	}
 
 	/**
 	 * WHAT: Plays a tier ceremony where you stand, for the panel's Preview button.
-	 * FUNCTION: clientThread.invokeLater() hops to the client thread. If you're logged in, it plays ceremony() for the
+	 * FUNCTION: onClientThread() hops to the client thread. If you're logged in, it plays ceremony() for the
 	 * next region and tier in PREVIEW_STEPS, so each click shows a different region and size, including Elite (region
 	 * complete). Previews never post chat messages.
 	 * WHY: So you can see every region's look without finishing a diary.
@@ -438,14 +506,14 @@ public class ImmersiveDiariesPlugin extends Plugin
 	 */
 	void previewDiary()
 	{
-		clientThread.invokeLater(() ->
+		onClientThread("previewDiary", () ->
 		{
 			if (client.getGameState() != GameState.LOGGED_IN)
 			{
 				return;
 			}
 			String[] step = PREVIEW_STEPS[previewIndex++ % PREVIEW_STEPS.length];
-			ceremony(new Diaries.Completion(step[1], step[0], true), true);
+			ceremony(new Diaries.Completion(step[1], step[0], true));
 		});
 	}
 
@@ -462,7 +530,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void ceremony(Diaries.Completion c, boolean preview)
+	private void ceremony(Diaries.Completion c)
 	{
 		Player player = client.getLocalPlayer();
 		if (player == null || player.getLocalLocation() == null)
@@ -545,7 +613,8 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	/**
 	 * WHAT: Your diary reward flies from the person who hands it over to you.
-	 * FUNCTION: from is whoever you're talking to (player.getInteracting()), or the tile in front of you if nobody is.
+	 * FUNCTION: from is the person you're talking to (player.getInteracting(), and only if it's an NPC). If nobody is
+	 * handing it over, it returns: taking a reward off, picking it up or trading it isn't claiming it.
 	 * props.launch() throws the item's model from there to HAND_HEIGHT in an arc, spinning, growing in and shrinking
 	 * into your pack. The region's main particle bursts where it starts, glints sparkle where it lands, and a pop with
 	 * its icon shows its name.
@@ -567,12 +636,12 @@ public class ImmersiveDiariesPlugin extends Plugin
 		props.setView(wv.getId());
 		LocalPoint at = player.getLocalLocation();
 		Actor giver = player.getInteracting();
-		LocalPoint from = giver != null && giver.getWorldView() != null && giver.getWorldView().getId() == wv.getId()
+		LocalPoint from = giver instanceof NPC && giver.getWorldView() != null && giver.getWorldView().getId() == wv.getId()
 			? giver.getLocalLocation() : null;
 		if (from == null)
 		{
-			double angle = player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
-			from = new LocalPoint((int) (at.getX() - Math.sin(angle) * IN_FRONT), (int) (at.getY() - Math.cos(angle) * IN_FRONT), wv.getId());
+			// Nobody is handing it over: taken off, picked up or traded, so it isn't a reward being claimed.
+			return;
 		}
 		double now = seconds();
 		Props.Prop p = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, wv.getPlane(),
@@ -591,7 +660,8 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	/**
 	 * WHAT: The Effect size slider as a multiplier.
-	 * FUNCTION: config.effectSize() / PERCENT turns 150% into 1.5.
+	 * FUNCTION: config.effectSize() is kept between MIN_EFFECT_SIZE and MAX_EFFECT_SIZE (a hand-edited settings file
+	 * could hold anything), then / PERCENT turns 150% into 1.5.
 	 * WHY: Every glow and burst is multiplied by it.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -600,7 +670,9 @@ public class ImmersiveDiariesPlugin extends Plugin
 	 */
 	private double effectSize()
 	{
-		return config.effectSize() / PERCENT;
+		int clamped = Math.max(ImmersiveDiariesConfig.MIN_EFFECT_SIZE, Math.min(ImmersiveDiariesConfig.MAX_EFFECT_SIZE,
+			config.effectSize()));
+		return clamped / PERCENT;
 	}
 
 	/**
