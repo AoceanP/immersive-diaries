@@ -26,15 +26,26 @@ package com.immersivediaries;
 
 import com.google.inject.Provides;
 import java.awt.image.BufferedImage;
+import java.util.HashMap;
+import java.util.Map;
 import javax.inject.Inject;
+import net.runelite.api.Actor;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.WidgetClosed;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -85,6 +96,23 @@ public class ImmersiveDiariesPlugin extends Plugin
 	static final float SPARKLE_SIZE = 90f;
 	static final double SPARKLE_SECONDS = 0.8;
 	static final int SPARKLE_COUNT = 8;
+	/** Percent to a multiplier: the Effect size slider is in percent. */
+	static final double PERCENT = 100.0;
+	/** The reward's flight: how high it starts, the height of your hands, how high it arcs and how long it takes. */
+	static final int REWARD_START_HEIGHT = 90;
+	static final int HAND_HEIGHT = 80;
+	static final double REWARD_ARC = 70;
+	static final double REWARD_SECONDS = 0.9;
+	/** How fast the reward spins, and how long it takes to grow in and shrink away. */
+	static final double REWARD_SPIN = 400;
+	static final double REWARD_GROW_SECONDS = 0.15;
+	static final double REWARD_SHRINK_SECONDS = 0.15;
+	/** How many of the region's particles burst where the reward starts, and glints where it lands. */
+	static final int REWARD_BURST = 12;
+	static final int REWARD_GLINTS = 8;
+	/** How far in front of you a reward starts when nobody is handing it over, in local units. */
+	static final int IN_FRONT = 128;
+
 	/** The regions the Preview button cycles through, one per click. */
 	static final String[] PREVIEW_REGIONS = {"Varrock", "Desert", "Fremennik", "Morytania", "Kandarin", "Ardougne",
 		"Falador", "Kourend & Kebos", "Wilderness"};
@@ -107,7 +135,14 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Inject
 	private ClientToolbar clientToolbar;
 
+	@Inject
+	private ConfigManager configManager;
+
 	private NavigationButton navButton;
+	private Props props;
+	// Your inventory last time, so a new diary reward can be spotted, and whether the bank is open (to skip withdrawals).
+	private Map<Integer, Integer> lastInventory;
+	private boolean bankOpen;
 	// Which region the Preview button shows next.
 	private int previewIndex;
 
@@ -129,7 +164,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	/**
 	 * WHAT: Starts the plugin.
-	 * FUNCTION: It clears and adds the overlay, then builds the sidebar panel with its NavigationButton, which shows if
+	 * FUNCTION: It makes the prop manager, clears and adds the overlay, then builds the sidebar panel with its NavigationButton, which shows if
 	 * config.showPanel() is on.
 	 * WHY: RuneLite calls this when the plugin is turned on.
 	 * PRE: Called by RuneLite.
@@ -140,6 +175,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		props = new Props(client);
 		overlay.clear();
 		overlayManager.add(overlay);
 		BufferedImage icon = ImageUtil.loadImageResource(getClass(), "panel_icon.png");
@@ -147,7 +183,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 			.tooltip("Immersive Diaries")
 			.icon(icon)
 			.priority(PANEL_PRIORITY)
-			.panel(new DiaryPanel(this))
+			.panel(new DiaryPanel(this, config, configManager))
 			.build();
 		if (config.showPanel())
 		{
@@ -158,8 +194,8 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	/**
 	 * WHAT: Stops the plugin and removes everything it made.
-	 * FUNCTION: It removes the overlay and the sidebar button, then clears the overlay on the client thread with
-	 * clientThread.invokeLater().
+	 * FUNCTION: It removes the overlay and the sidebar button, then removes every prop and clears the overlay on the
+	 * client thread with clientThread.invokeLater().
 	 * WHY: Turning the plugin off must leave nothing behind.
 	 * PRE: Called by RuneLite.
 	 * POST: Nothing the plugin made is left showing.
@@ -174,12 +210,20 @@ public class ImmersiveDiariesPlugin extends Plugin
 		{
 			clientToolbar.removeNavigation(navButton);
 		}
-		clientThread.invokeLater(overlay::clear);
+		Props toClear = props;
+		clientThread.invokeLater(() ->
+		{
+			if (toClear != null)
+			{
+				toClear.shutDown();
+			}
+			overlay.clear();
+		});
 	}
 
 	/**
-	 * WHAT: Starts the Preview button from the first region again.
-	 * FUNCTION: previewIndex = 0;
+	 * WHAT: Starts fresh: the Preview button from the first region, and no remembered inventory.
+	 * FUNCTION: previewIndex = 0, lastInventory = null and bankOpen = false.
 	 * WHY: A fresh start whenever the plugin starts.
 	 * PRE: None.
 	 * POST: The next preview is Varrock.
@@ -189,11 +233,14 @@ public class ImmersiveDiariesPlugin extends Plugin
 	private void resetState()
 	{
 		previewIndex = 0;
+		lastInventory = null;
+		bankOpen = false;
 	}
 
 	/**
 	 * WHAT: Clears effects when you log out, hop or load a new area.
-	 * FUNCTION: Anything other than LOGGED_IN means old positions are useless, so overlay.clear() removes everything.
+	 * FUNCTION: Anything other than LOGGED_IN means old positions are useless, so props.clear(null) and overlay.clear()
+	 * remove everything, and a logout or hop forgets your inventory too.
 	 * WHY: Effects only make sense in the area that was loaded.
 	 * PRE: Client thread.
 	 * POST: Effects are cleared.
@@ -203,9 +250,18 @@ public class ImmersiveDiariesPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() != GameState.LOGGED_IN)
+		if (event.getGameState() == GameState.LOGGED_IN)
 		{
-			overlay.clear();
+			return;
+		}
+		if (props != null)
+		{
+			props.clear(null);
+		}
+		overlay.clear();
+		if (event.getGameState() != GameState.LOADING)
+		{
+			lastInventory = null;
 		}
 	}
 
@@ -239,6 +295,98 @@ public class ImmersiveDiariesPlugin extends Plugin
 		else if (!c.wholeTier && config.taskSparkle())
 		{
 			sparkle(c);
+		}
+	}
+
+	/**
+	 * WHAT: Notes when the bank opens.
+	 * FUNCTION: InterfaceID.BANKMAIN opening sets bankOpen, so a reward you withdraw doesn't fly.
+	 * WHY: Only a reward handed to you by its diary person should get the effect.
+	 * PRE: Client thread.
+	 * POST: bankOpen may be set.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onWidgetLoaded(WidgetLoaded event)
+	{
+		if (event.getGroupId() == InterfaceID.BANKMAIN)
+		{
+			bankOpen = true;
+		}
+	}
+
+	/**
+	 * WHAT: Notes when the bank closes.
+	 * FUNCTION: InterfaceID.BANKMAIN closing clears bankOpen.
+	 * WHY: Rewards can fly again once you're away from the bank.
+	 * PRE: Client thread.
+	 * POST: bankOpen may be cleared.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onWidgetClosed(WidgetClosed event)
+	{
+		if (event.getGroupId() == InterfaceID.BANKMAIN)
+		{
+			bankOpen = false;
+		}
+	}
+
+	/**
+	 * WHAT: Spots a diary reward arriving in your inventory.
+	 * FUNCTION: counts() is compared with lastInventory. For each item you gained, Diaries.rewardRegion() checks its name.
+	 * If it's a diary reward, the bank isn't open and Reward arrives is on, flyReward() sends it to you.
+	 * WHY: The reward is the payoff of a whole tier.
+	 * PRE: Client thread.
+	 * POST: lastInventory is updated; a reward may fly.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		if (event.getContainerId() != InventoryID.INV)
+		{
+			return;
+		}
+		Map<Integer, Integer> now = counts(event.getItemContainer());
+		Map<Integer, Integer> before = lastInventory;
+		lastInventory = now;
+		if (before == null || bankOpen || !config.rewardFlight())
+		{
+			return;
+		}
+		for (Map.Entry<Integer, Integer> e : now.entrySet())
+		{
+			if (e.getValue() > before.getOrDefault(e.getKey(), 0))
+			{
+				String name = client.getItemDefinition(e.getKey()).getName();
+				String region = Diaries.rewardRegion(name);
+				if (region != null)
+				{
+					flyReward(e.getKey(), name, region);
+				}
+			}
+		}
+	}
+
+	/**
+	 * WHAT: Moves the flying reward, once a frame.
+	 * FUNCTION: props.update(seconds()) moves it along its path, spins and shrinks it, and removes it when done.
+	 * WHY: Running every frame keeps it gliding smoothly.
+	 * PRE: Client thread.
+	 * POST: Props are in their new places.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		if (props != null)
+		{
+			props.update(seconds());
 		}
 	}
 
@@ -295,9 +443,11 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	/**
 	 * WHAT: The tier ceremony, in the region's style.
-	 * FUNCTION: Diaries.themeFor(c.region) picks the look. A big GLOW and RIPPLE in the theme's colour appear around
-	 * you, then bursts of the theme's main particle (MAIN_COUNT) and extra particle (EXTRA_COUNT) plus GLINT, all
-	 * scaled by the Effect amount. Diaries.popText(c) rises over you, like "Varrock Easy Diary complete!".
+	 * FUNCTION: Diaries.themeFor(c.region) picks the look, and size is the Effect size slider times Diaries.tierScale()
+	 * (if Scale with the tier is on), so Elite is much bigger than Easy. A GLOW and RIPPLE in the theme's colour, sized
+	 * by it, appear around you, then bursts of the theme's main particle (MAIN_COUNT) and extra particle (EXTRA_COUNT)
+	 * plus GLINT, their counts multiplied by size. p.rings follows the Ground rings setting, so the RIPPLE is skipped when
+	 * it's off. Diaries.popText(c) rises over you, like "Varrock Easy Diary complete!".
 	 * WHY: Finishing a whole tier deserves a big moment that feels like the region.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop are added.
@@ -315,13 +465,14 @@ public class ImmersiveDiariesPlugin extends Plugin
 		overlay.setView(wv.getId(), wv.getPlane());
 		LocalPoint at = player.getLocalLocation();
 		Diaries.Theme theme = Diaries.themeFor(c.region);
-		double amount = config.amount().getScale();
+		double size = effectSize() * (config.scaleWithTier() ? Diaries.tierScale(c.tier) : 1.0);
 		Particles p = overlay.getParticles();
-		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, theme.colour, GLOW_SIZE, GLOW_SECONDS);
-		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, theme.colour, RING_SIZE, RING_SECONDS);
-		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, MAIN_COUNT, amount);
-		p.burst(theme.extra, at.getX(), at.getY(), GLOW_HEIGHT, EXTRA_COUNT, amount);
-		p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), GLOW_HEIGHT, GLINT_COUNT, amount);
+		p.rings = config.groundRings();
+		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, theme.colour, (float) (GLOW_SIZE * size), GLOW_SECONDS);
+		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, theme.colour, (float) (RING_SIZE * size), RING_SECONDS);
+		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, MAIN_COUNT, size);
+		p.burst(theme.extra, at.getX(), at.getY(), GLOW_HEIGHT, EXTRA_COUNT, size);
+		p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), GLOW_HEIGHT, GLINT_COUNT, size);
 		overlay.addPop(new DiaryOverlay.Pop(-1, Diaries.popText(c), at.getX(), at.getY(), wv.getPlane(), seconds()));
 	}
 
@@ -348,8 +499,94 @@ public class ImmersiveDiariesPlugin extends Plugin
 		Diaries.Theme theme = Diaries.themeFor(c.region);
 		Particles p = overlay.getParticles();
 		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, theme.colour, SPARKLE_SIZE, SPARKLE_SECONDS);
-		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, SPARKLE_COUNT, config.amount().getScale());
+		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, SPARKLE_COUNT, effectSize());
 		overlay.addPop(new DiaryOverlay.Pop(-1, Diaries.popText(c), at.getX(), at.getY(), wv.getPlane(), seconds()));
+	}
+
+	/**
+	 * WHAT: Your diary reward flies from the person who hands it over to you.
+	 * FUNCTION: from is whoever you're talking to (player.getInteracting()), or the tile in front of you if nobody is.
+	 * props.launch() throws the item's model from there to HAND_HEIGHT in an arc, spinning, growing in and shrinking
+	 * into your pack. The region's main particle bursts where it starts, glints sparkle where it lands, and a pop with
+	 * its icon shows its name.
+	 * WHY: The reward is the payoff of a whole tier; seeing it handed over makes that real.
+	 * PRE: Client thread. region is the reward's region, from Diaries.rewardRegion().
+	 * POST: A prop, particles and a pop are added.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void flyReward(int itemId, String name, String region)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || player.getLocalLocation() == null || props == null)
+		{
+			return;
+		}
+		WorldView wv = viewOf(player);
+		overlay.setView(wv.getId(), wv.getPlane());
+		props.setView(wv.getId());
+		LocalPoint at = player.getLocalLocation();
+		Actor giver = player.getInteracting();
+		LocalPoint from = giver != null && giver.getWorldView() != null && giver.getWorldView().getId() == wv.getId()
+			? giver.getLocalLocation() : null;
+		if (from == null)
+		{
+			double angle = player.getCurrentOrientation() * Math.PI * 2 / Units.FULL_TURN;
+			from = new LocalPoint((int) (at.getX() - Math.sin(angle) * IN_FRONT), (int) (at.getY() - Math.cos(angle) * IN_FRONT), wv.getId());
+		}
+		double now = seconds();
+		Props.Prop p = props.launch(props.itemModel(itemId, Units.NORMAL_SCALE, 0), Props.Group.FLOATING, wv.getPlane(),
+			from.getX(), from.getY(), REWARD_START_HEIGHT, at.getX(), at.getY(), HAND_HEIGHT, REWARD_ARC, REWARD_SECONDS, false, 0, now);
+		if (p != null)
+		{
+			p.spinPerSecond = REWARD_SPIN;
+			p.expires = now + REWARD_SECONDS;
+			Props.resize(p, itemId, Units.NORMAL_SCALE, REWARD_GROW_SECONDS, REWARD_SHRINK_SECONDS);
+		}
+		Diaries.Theme theme = Diaries.themeFor(region);
+		overlay.getParticles().burst(theme.main, from.getX(), from.getY(), REWARD_START_HEIGHT, REWARD_BURST, effectSize());
+		overlay.getParticles().burst(Particles.Kind.GLINT, at.getX(), at.getY(), HAND_HEIGHT, REWARD_GLINTS, effectSize());
+		overlay.addPop(new DiaryOverlay.Pop(itemId, "+1 " + name, at.getX(), at.getY(), wv.getPlane(), now + REWARD_SECONDS));
+	}
+
+	/**
+	 * WHAT: The Effect size slider as a multiplier.
+	 * FUNCTION: config.effectSize() / PERCENT turns 150% into 1.5.
+	 * WHY: Every glow and burst is multiplied by it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the multiplier
+	 * THROWS: Nothing.
+	 */
+	private double effectSize()
+	{
+		return config.effectSize() / PERCENT;
+	}
+
+	/**
+	 * WHAT: How many of each item a container holds.
+	 * FUNCTION: counts.merge(id, quantity, Integer::sum) adds up stacks of the same item, skipping empty slots.
+	 * WHY: Comparing two of these is how a new reward is found.
+	 * PRE: container may be null.
+	 * POST: Nothing changes.
+	 * RETURN: item id to count; empty when there's no container
+	 * THROWS: Nothing.
+	 */
+	private static Map<Integer, Integer> counts(ItemContainer container)
+	{
+		Map<Integer, Integer> counts = new HashMap<>();
+		if (container == null)
+		{
+			return counts;
+		}
+		for (Item item : container.getItems())
+		{
+			if (item.getId() > 0 && item.getQuantity() > 0)
+			{
+				counts.merge(item.getId(), item.getQuantity(), Integer::sum);
+			}
+		}
+		return counts;
 	}
 
 	/**

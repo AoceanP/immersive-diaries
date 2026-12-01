@@ -27,6 +27,8 @@ package com.immersivediaries;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 /**
  * WHAT: Every setting Immersive Diaries has.
@@ -45,66 +47,9 @@ public interface ImmersiveDiariesConfig extends Config
 	/** The name every setting is saved under. Never change it, or people lose their settings. */
 	String CONFIG_GROUP = "immersivediaries";
 
-	/**
-	 * WHAT: How many particles the diary effects make.
-	 * FUNCTION: Each value has the label you see and a multiplier: 0.5, 1.0 or 1.8.
-	 * WHY: Some like a big burst, some like it quiet.
-	 * PRE: Not applicable.
-	 * POST: Not applicable.
-	 * RETURN: Not applicable.
-	 * THROWS: Nothing.
-	 */
-	enum Amount
-	{
-		SUBTLE("Subtle", 0.5), NORMAL("Normal", 1.0), LOTS("Lots", 1.8);
-
-		private final String label;
-		private final double scale;
-
-		/**
-		 * WHAT: Sets up one option.
-		 * FUNCTION: It stores the values each option above is listed with.
-		 * WHY: Each constant passes its own label and multiplier.
-		 * PRE: scale is more than 0.
-		 * POST: The option is ready to use.
-		 * RETURN: Nothing (a constructor).
-		 * THROWS: Nothing.
-		 */
-		Amount(String label, double scale)
-		{
-			this.label = label;
-			this.scale = scale;
-		}
-
-		/**
-		 * WHAT: How much this option scales the particles.
-		 * FUNCTION: return scale; hands back the multiplier.
-		 * WHY: Every burst is multiplied by it.
-		 * PRE: None.
-		 * POST: Nothing changes.
-		 * RETURN: 0.5, 1.0 or 1.8
-		 * THROWS: Nothing.
-		 */
-		double getScale()
-		{
-			return scale;
-		}
-
-		/**
-		 * WHAT: The text shown for this option.
-		 * FUNCTION: return label; so the dropdown shows "Normal" instead of NORMAL.
-		 * WHY: It reads nicer in the settings.
-		 * PRE: None.
-		 * POST: Nothing changes.
-		 * RETURN: the label
-		 * THROWS: Nothing.
-		 */
-		@Override
-		public String toString()
-		{
-			return label;
-		}
-	}
+	/** The smallest and biggest the Effect size slider goes, in percent. */
+	int MIN_EFFECT_SIZE = 25;
+	int MAX_EFFECT_SIZE = 300;
 
 	/**
 	 * WHAT: A full ceremony in the region's style when you finish every task in a diary tier.
@@ -152,17 +97,65 @@ public interface ImmersiveDiariesConfig extends Config
 	}
 
 	/**
-	 * WHAT: How many particles the diary effects make: Subtle, Normal or Lots.
-	 * FUNCTION: RuneLite calls this to read what you picked. return Amount.NORMAL; is the default.
-	 * WHY: Lets people dial the effect up or down.
+	 * WHAT: How big every effect is, from 25% to 300%. It's a slider in the sidebar panel.
+	 * FUNCTION: RuneLite calls this to read what you picked. return 100; is the default. The @Range keeps it between
+	 * MIN_EFFECT_SIZE and MAX_EFFECT_SIZE, and the plugin multiplies every glow and burst by it.
+	 * WHY: Some like a huge celebration, some like it quiet; this lets anyone tune it.
 	 * PRE: None.
 	 * POST: Nothing changes.
 	 * RETURN: your choice
 	 * THROWS: Nothing.
 	 */
-	@ConfigItem(keyName = "amount", name = "Effect amount", description = "How many particles the diary effects make", position = 3)
-	default Amount amount()
+	@Range(min = MIN_EFFECT_SIZE, max = MAX_EFFECT_SIZE)
+	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "effectSize", name = "Effect size", description = "How big every effect is, from 25% to 300%. Also a slider in the sidebar panel.", position = 3)
+	default int effectSize()
 	{
-		return Amount.NORMAL;
+		return 100;
+	}
+
+	/**
+	 * WHAT: Harder diary tiers get a bigger ceremony.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default.
+	 * WHY: An Elite diary is far more work than an Easy one, so it should feel like it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "scaleWithTier", name = "Scale with the tier", description = "Harder tiers get a bigger ceremony: Easy is the smallest, Elite the biggest", position = 4)
+	default boolean scaleWithTier()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: Your diary reward flies from the person who hands it over to you.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default.
+	 * WHY: Getting the reward is the payoff of the whole tier.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "rewardFlight", name = "Reward arrives", description = "Your diary reward, like Varrock armour, flies from the person who gives it to you", position = 5)
+	default boolean rewardFlight()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: The ring that spreads across the ground around you during a ceremony.
+	 * FUNCTION: RuneLite calls this to read what you picked. return true; is the default.
+	 * WHY: Some people don't like the circles (it was asked for in Immersive Skilling too), so they can be hidden.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: your choice
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(keyName = "groundRings", name = "Ground rings", description = "The ring that spreads across the ground around you. Turn off to hide it; everything else still plays.", position = 6)
+	default boolean groundRings()
+	{
+		return true;
 	}
 }

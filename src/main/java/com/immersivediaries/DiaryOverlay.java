@@ -504,7 +504,7 @@ class DiaryOverlay extends Overlay
 	 * WHAT: Draws one pop, rising and fading.
 	 * FUNCTION: rise = Motion.smooth(age) * POP_RISE lifts it as it ages, starting POP_HEIGHT above its spot. It fades
 	 * in fast and out over the second half, gives a little bounce as it appears, then draws the item's icon (if it
-	 * has one) and the text with a black shadow.
+	 * has one) and the text with a black shadow. Text on its own is centred, so long lines don't lean to one side.
 	 * WHY: Pops say what just happened at a glance, like "Varrock easy task done".
 	 * PRE: Client thread, while rendering. age is 0..1 through the pop's life.
 	 * POST: The pop is drawn.
@@ -528,13 +528,14 @@ class DiaryOverlay extends Overlay
 		g.translate(at.getX(), at.getY() - pop.lane * LANE_PIXELS);
 		g.scale(scale, scale);
 		BufferedImage icon = pop.itemId > 0 ? itemManager.getImage(pop.itemId) : null;
-		int textX = 4;
+		g.setFont(FontManager.getRunescapeBoldFont());
+		// Text on its own is centred over its spot; with an icon, the icon sits on the left and the text follows it.
+		int textX = -g.getFontMetrics().stringWidth(pop.text) / 2;
 		if (icon != null)
 		{
 			g.drawImage(icon, -icon.getWidth() / 2 - 10, -icon.getHeight() / 2, null);
 			textX = icon.getWidth() / 2 - 6;
 		}
-		g.setFont(FontManager.getRunescapeBoldFont());
 		g.setColor(Color.BLACK);
 		g.drawString(pop.text, textX + 1, 5);
 		g.setColor(Color.WHITE);

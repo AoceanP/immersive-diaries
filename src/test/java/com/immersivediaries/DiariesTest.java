@@ -81,6 +81,38 @@ public class DiariesTest
 	}
 
 	@Test
+	public void harderTiersGetABiggerCeremony()
+	{
+		assertTrue(Diaries.tierScale("Easy") < Diaries.tierScale("Medium"));
+		assertTrue(Diaries.tierScale("Medium") < Diaries.tierScale("Hard"));
+		assertTrue(Diaries.tierScale("Hard") < Diaries.tierScale("Elite"));
+		assertEquals(Diaries.MEDIUM_SCALE, Diaries.tierScale(null), 0);
+	}
+
+	@Test
+	public void eachRewardBelongsToItsRegion()
+	{
+		assertEquals("Varrock", Diaries.rewardRegion("Varrock armour 3"));
+		assertEquals("Lumbridge & Draynor", Diaries.rewardRegion("Explorer's ring 4"));
+		assertEquals("Kourend & Kebos", Diaries.rewardRegion("Rada's blessing 2"));
+		assertEquals("Wilderness", Diaries.rewardRegion("Wilderness sword 1"));
+		assertNull("not a diary reward", Diaries.rewardRegion("Rune scimitar"));
+		assertNull(Diaries.rewardRegion(null));
+	}
+
+	@Test
+	public void groundRingsCanBeHidden()
+	{
+		assertTrue("on by default", new ImmersiveDiariesConfig() { }.groundRings());
+		Particles p = new Particles(1);
+		p.rings = false;
+		p.single(Particles.Kind.RIPPLE, 0, 0, 0, 0xFFFFFF, 100, 1);
+		assertTrue("the ring is skipped", p.getLive().isEmpty());
+		p.single(Particles.Kind.GLOW, 0, 0, 0, 0xFFFFFF, 100, 1);
+		assertEquals("everything else still plays", 1, p.getLive().size());
+	}
+
+	@Test
 	public void bugReportsCarryTheVersion()
 	{
 		String link = DiaryPanel.bugLink();

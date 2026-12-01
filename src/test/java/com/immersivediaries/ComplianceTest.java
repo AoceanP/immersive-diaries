@@ -156,6 +156,7 @@ public class ComplianceTest
 		String body = plugin.substring(start, plugin.indexOf("private void resetState()", start));
 		assertTrue("Overlay removed", body.contains("overlayManager.remove(overlay)"));
 		assertTrue("Sidebar button removed", body.contains("clientToolbar.removeNavigation(navButton)"));
+		assertTrue("Props removed from the world", body.contains(".shutDown()"));
 	}
 
 	@Test

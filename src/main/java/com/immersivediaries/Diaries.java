@@ -47,6 +47,19 @@ final class Diaries
 	/** The game's line when you finish every task in a tier; group 1 is the tier, group 2 the region. */
 	private static final Pattern TIER_PATTERN = Pattern.compile("completed all of the (easy|medium|hard|elite) tasks in the (.+?) area");
 
+	/** How big the tier ceremony is for each tier, 1.0 being normal. */
+	static final double EASY_SCALE = 0.8;
+	static final double MEDIUM_SCALE = 1.0;
+	static final double HARD_SCALE = 1.35;
+	static final double ELITE_SCALE = 1.8;
+
+	/** Each region's diary reward (its name starts with these words) and the region it belongs to. */
+	private static final String[][] REWARDS = {
+		{"varrock armour", "Varrock"}, {"explorer's ring", "Lumbridge & Draynor"}, {"karamja gloves", "Karamja"},
+		{"ardougne cloak", "Ardougne"}, {"desert amulet", "Desert"}, {"falador shield", "Falador"},
+		{"fremennik sea boots", "Fremennik"}, {"kandarin headgear", "Kandarin"}, {"rada's blessing", "Kourend & Kebos"},
+		{"morytania legs", "Morytania"}, {"western banner", "Western Provinces"}, {"wilderness sword", "Wilderness"}};
+
 	/** Region colours, as 0xRRGGBB. */
 	static final int GOLD_COLOUR = 0xFFD84A;
 	static final int SAND_COLOUR = 0xE8B060;
@@ -229,6 +242,54 @@ final class Diaries
 			return new Theme(WHITE_COLOUR, Particles.Kind.MOTE, Particles.Kind.GLINT);
 		}
 		return new Theme(GOLD_COLOUR, Particles.Kind.GLINT, Particles.Kind.SPARK);
+	}
+
+	/**
+	 * WHAT: How big the tier ceremony is for a tier.
+	 * FUNCTION: A switch on the lowercased tier: "easy" is EASY_SCALE, "hard" HARD_SCALE, "elite" ELITE_SCALE, and
+	 * anything else (medium) MEDIUM_SCALE.
+	 * WHY: Elite takes far more work than Easy, so it gets the biggest moment.
+	 * PRE: tier may be null.
+	 * POST: Nothing changes.
+	 * RETURN: the size multiplier
+	 * THROWS: Nothing.
+	 */
+	static double tierScale(String tier)
+	{
+		switch (tier == null ? "" : tier.toLowerCase(Locale.ROOT))
+		{
+			case "easy":
+				return EASY_SCALE;
+			case "hard":
+				return HARD_SCALE;
+			case "elite":
+				return ELITE_SCALE;
+			default:
+				return MEDIUM_SCALE;
+		}
+	}
+
+	/**
+	 * WHAT: Which region a diary reward belongs to, from the item's name.
+	 * FUNCTION: It lowercases the name and checks it against REWARDS, so "Varrock armour 3" starts with "varrock
+	 * armour" and belongs to Varrock.
+	 * WHY: The reward flies in with its own region's particles.
+	 * PRE: itemName may be null.
+	 * POST: Nothing changes.
+	 * RETURN: the region, or null when it isn't a diary reward
+	 * THROWS: Nothing.
+	 */
+	static String rewardRegion(String itemName)
+	{
+		String n = itemName == null ? "" : itemName.toLowerCase(Locale.ROOT);
+		for (String[] reward : REWARDS)
+		{
+			if (n.startsWith(reward[0]))
+			{
+				return reward[1];
+			}
+		}
+		return null;
 	}
 
 	/**
