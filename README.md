@@ -4,15 +4,10 @@ Achievement Diaries take a long time, and finishing one deserves a moment. Immer
 
 ## What you'll see
 
-![Each region's style at the Hard tier](docs/regions.png)
-![Easy to Elite, and the reward handed over](docs/tiers-and-reward.png)
-
-*These previews are drawn outside the game with the plugin's own particle and pop code, on a simple stand-in scene. The reward is shown as an icon; in the game it's the real 3D item flying from the person who hands it over.*
-
-
 - **Task sparkle:** finish a diary task and a small glow in the region's colour sparkles around you, with a pop such as "Varrock easy task done".
 - **Tier ceremony:** finish every task in a tier and a big glow swells around you, a ring spreads across the ground, and the region's particles burst out, with "Varrock Easy Diary complete!" rising over you. Harder tiers get a bigger ceremony: Easy is the smallest and Elite the biggest.
 - **Your reward arrives:** when you claim your diary reward (Varrock armour, Explorer's ring, Karamja gloves and the rest), it flies from the person handing it over into your hands, with that region's particles and a pop. Rewards you take out of the bank don't fly.
+- **Region complete:** finishing a region's Elite tier gets the biggest ceremony of all, "Varrock complete!" rising over you, and a chat message: "You've completed the Varrock Achievement Diary, all the way to Elite!"
 
 ## Each region's style
 
@@ -35,18 +30,17 @@ The game posts a chat message whenever you finish a diary task ("You have comple
 ## Sidebar panel
 
 - **Effect size slider:** make every effect smaller or bigger, from 25% to 300%.
-- **Preview a region:** plays a tier ceremony where you stand, a different region each click, so you can see every style without finishing a diary.
+- **Preview a region:** plays a diary ceremony where you stand, a different region and tier each click, from Easy up to Elite, so you can see every style and size.
 - **Report bug** and **Suggest:** open a new GitHub issue. Bug reports come with the plugin version and a couple of questions filled in.
 
 ## Settings
 
-- **Tier ceremony** (on)
-- **Task sparkle** (on)
-- **Ground rings** (on): turn off to hide the ring on the ground
-- **Sidebar panel** (on)
-- **Effect size:** 25% to 300% (100% by default), also a slider in the sidebar panel
-- **Scale with the tier** (on)
-- **Reward arrives** (on)
+Settings are grouped into four sections:
+
+- **Ceremony:** Tier ceremony (on), Task sparkle (on), Scale with the tier (on), Effect size (25% to 300%, 100% by default, also a slider in the panel)
+- **Look:** Use region colours (on), Your colour (used everywhere when region colours are off), Ground rings (on)
+- **Rewards:** Reward arrives (on)
+- **Messages and panel:** Region complete (on), Sidebar panel (on)
 
 ## Fair play
 

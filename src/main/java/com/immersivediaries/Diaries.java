@@ -270,6 +270,34 @@ final class Diaries
 	}
 
 	/**
+	 * WHAT: Whether a tier is Elite, the last tier of a region.
+	 * FUNCTION: "elite".equalsIgnoreCase(tier).
+	 * WHY: Finishing Elite means you've reached the end of that region's diary.
+	 * PRE: tier may be null.
+	 * POST: Nothing changes.
+	 * RETURN: true for Elite
+	 * THROWS: Nothing.
+	 */
+	static boolean isElite(String tier)
+	{
+		return "elite".equalsIgnoreCase(tier);
+	}
+
+	/**
+	 * WHAT: The chat line for finishing a whole region.
+	 * FUNCTION: It puts the region's name into the sentence.
+	 * WHY: Kept on its own so it can be tested.
+	 * PRE: region is not null.
+	 * POST: Nothing changes.
+	 * RETURN: the line, like "You've completed the Varrock Achievement Diary, all the way to Elite!"
+	 * THROWS: Nothing.
+	 */
+	static String regionCompleteText(String region)
+	{
+		return "You've completed the " + region + " Achievement Diary, all the way to Elite!";
+	}
+
+	/**
 	 * WHAT: Which region a diary reward belongs to, from the item's name.
 	 * FUNCTION: It lowercases the name and checks it against REWARDS, so "Varrock armour 3" starts with "varrock
 	 * armour" and belongs to Varrock.

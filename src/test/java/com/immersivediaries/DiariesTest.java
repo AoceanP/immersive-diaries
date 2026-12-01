@@ -113,6 +113,27 @@ public class DiariesTest
 	}
 
 	@Test
+	public void finishingEliteCompletesTheRegion()
+	{
+		assertTrue(Diaries.isElite("Elite"));
+		assertFalse(Diaries.isElite("Hard"));
+		assertFalse(Diaries.isElite(null));
+		assertEquals("You've completed the Varrock Achievement Diary, all the way to Elite!", Diaries.regionCompleteText("Varrock"));
+		assertTrue("region complete is bigger than Elite", ImmersiveDiariesPlugin.REGION_COMPLETE_SCALE > Diaries.ELITE_SCALE);
+	}
+
+	@Test
+	public void previewShowsEveryTier()
+	{
+		java.util.Set<String> tiers = new java.util.HashSet<>();
+		for (String[] step : ImmersiveDiariesPlugin.PREVIEW_STEPS)
+		{
+			tiers.add(step[1]);
+		}
+		assertEquals(4, tiers.size());
+	}
+
+	@Test
 	public void bugReportsCarryTheVersion()
 	{
 		String link = DiaryPanel.bugLink();

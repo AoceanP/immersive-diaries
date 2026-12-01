@@ -47,6 +47,10 @@ import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatColorType;
+import net.runelite.client.chat.ChatMessageBuilder;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -113,9 +117,14 @@ public class ImmersiveDiariesPlugin extends Plugin
 	/** How far in front of you a reward starts when nobody is handing it over, in local units. */
 	static final int IN_FRONT = 128;
 
-	/** The regions the Preview button cycles through, one per click. */
-	static final String[] PREVIEW_REGIONS = {"Varrock", "Desert", "Fremennik", "Morytania", "Kandarin", "Ardougne",
-		"Falador", "Kourend & Kebos", "Wilderness"};
+	/** The region and tier the Preview button shows on each click, so every region and every size gets a turn. */
+	static final String[][] PREVIEW_STEPS = {{"Varrock", "Easy"}, {"Desert", "Medium"}, {"Fremennik", "Hard"},
+		{"Morytania", "Elite"}, {"Kandarin", "Easy"}, {"Ardougne", "Medium"}, {"Falador", "Hard"},
+		{"Kourend & Kebos", "Elite"}, {"Wilderness", "Hard"}};
+	/** How big the ceremony is when you finish a region's Elite tier: bigger than any single tier. */
+	static final double REGION_COMPLETE_SCALE = 2.4;
+	/** Keeps only the red, green and blue of a colour, as 0xRRGGBB. */
+	static final int RGB_MASK = 0xFFFFFF;
 
 	@Inject
 	private Client client;
@@ -137,6 +146,9 @@ public class ImmersiveDiariesPlugin extends Plugin
 
 	@Inject
 	private ConfigManager configManager;
+
+	@Inject
+	private ChatMessageManager chatMessageManager;
 
 	private NavigationButton navButton;
 	private Props props;
@@ -290,7 +302,11 @@ public class ImmersiveDiariesPlugin extends Plugin
 		}
 		if (c.wholeTier && config.tierCeremony())
 		{
-			ceremony(c);
+			ceremony(c, false);
+		}
+		if (c.wholeTier && Diaries.isElite(c.tier) && config.regionComplete())
+		{
+			say(Diaries.regionCompleteText(c.region));
 		}
 		else if (!c.wholeTier && config.taskSparkle())
 		{
@@ -421,7 +437,8 @@ public class ImmersiveDiariesPlugin extends Plugin
 	/**
 	 * WHAT: Plays a tier ceremony where you stand, for the panel's Preview button.
 	 * FUNCTION: clientThread.invokeLater() hops to the client thread. If you're logged in, it plays ceremony() for the
-	 * next region in PREVIEW_REGIONS, so each click shows a different region's style.
+	 * next region and tier in PREVIEW_STEPS, so each click shows a different region and size, including Elite (region
+	 * complete). Previews never post chat messages.
 	 * WHY: So you can see every region's look without finishing a diary.
 	 * PRE: Any thread.
 	 * POST: A ceremony plays when you're logged in; the next click shows the next region.
@@ -436,15 +453,16 @@ public class ImmersiveDiariesPlugin extends Plugin
 			{
 				return;
 			}
-			String region = PREVIEW_REGIONS[previewIndex++ % PREVIEW_REGIONS.length];
-			ceremony(new Diaries.Completion("Easy", region, true));
+			String[] step = PREVIEW_STEPS[previewIndex++ % PREVIEW_STEPS.length];
+			ceremony(new Diaries.Completion(step[1], step[0], true), true);
 		});
 	}
 
 	/**
 	 * WHAT: The tier ceremony, in the region's style.
 	 * FUNCTION: Diaries.themeFor(c.region) picks the look, and size is the Effect size slider times Diaries.tierScale()
-	 * (if Scale with the tier is on), so Elite is much bigger than Easy. A GLOW and RIPPLE in the theme's colour, sized
+	 * (if Scale with the tier is on), so Elite is much bigger than Easy. Finishing Elite with Region complete on uses
+	 * REGION_COMPLETE_SCALE instead, the biggest of all, and the pop reads "Varrock complete!". A GLOW and RIPPLE in the theme's colour, sized
 	 * by it, appear around you, then bursts of the theme's main particle (MAIN_COUNT) and extra particle (EXTRA_COUNT)
 	 * plus GLINT, their counts multiplied by size. p.rings follows the Ground rings setting, so the RIPPLE is skipped when
 	 * it's off. Diaries.popText(c) rises over you, like "Varrock Easy Diary complete!".
@@ -454,7 +472,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void ceremony(Diaries.Completion c)
+	private void ceremony(Diaries.Completion c, boolean preview)
 	{
 		Player player = client.getLocalPlayer();
 		if (player == null || player.getLocalLocation() == null)
@@ -465,15 +483,51 @@ public class ImmersiveDiariesPlugin extends Plugin
 		overlay.setView(wv.getId(), wv.getPlane());
 		LocalPoint at = player.getLocalLocation();
 		Diaries.Theme theme = Diaries.themeFor(c.region);
-		double size = effectSize() * (config.scaleWithTier() ? Diaries.tierScale(c.tier) : 1.0);
+		boolean regionDone = Diaries.isElite(c.tier) && config.regionComplete();
+		double tierSize = regionDone ? REGION_COMPLETE_SCALE : config.scaleWithTier() ? Diaries.tierScale(c.tier) : 1.0;
+		double size = effectSize() * tierSize;
+		int colour = colourFor(theme);
 		Particles p = overlay.getParticles();
 		p.rings = config.groundRings();
-		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, theme.colour, (float) (GLOW_SIZE * size), GLOW_SECONDS);
-		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, theme.colour, (float) (RING_SIZE * size), RING_SECONDS);
+		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, colour, (float) (GLOW_SIZE * size), GLOW_SECONDS);
+		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, colour, (float) (RING_SIZE * size), RING_SECONDS);
 		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, MAIN_COUNT, size);
 		p.burst(theme.extra, at.getX(), at.getY(), GLOW_HEIGHT, EXTRA_COUNT, size);
 		p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), GLOW_HEIGHT, GLINT_COUNT, size);
-		overlay.addPop(new DiaryOverlay.Pop(-1, Diaries.popText(c), at.getX(), at.getY(), wv.getPlane(), seconds()));
+		String text = regionDone ? c.region + " complete!" : Diaries.popText(c);
+		overlay.addPop(new DiaryOverlay.Pop(-1, text, at.getX(), at.getY(), wv.getPlane(), seconds()));
+	}
+
+	/**
+	 * WHAT: The colour to use for a region: its own, or yours.
+	 * FUNCTION: With Use region colours on it's theme.colour. Otherwise it's config.customColour().getRGB() & RGB_MASK,
+	 * keeping just the colour.
+	 * WHY: Region colours by default, one colour everywhere if you prefer.
+	 * PRE: theme is not null.
+	 * POST: Nothing changes.
+	 * RETURN: the colour, as 0xRRGGBB
+	 * THROWS: Nothing.
+	 */
+	private int colourFor(Diaries.Theme theme)
+	{
+		java.awt.Color mine = config.customColour();
+		return config.useRegionColours() || mine == null ? theme.colour : mine.getRGB() & RGB_MASK;
+	}
+
+	/**
+	 * WHAT: Posts a line in your chat box.
+	 * FUNCTION: ChatMessageBuilder with ChatColorType.HIGHLIGHT colours the text, and chatMessageManager.queue() adds it
+	 * to the chat box as a game message. It's only shown to you.
+	 * WHY: Completing a whole region is worth a note in chat.
+	 * PRE: line is not null.
+	 * POST: The line is queued for the chat box.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void say(String line)
+	{
+		String message = new ChatMessageBuilder().append(ChatColorType.HIGHLIGHT).append(line).build();
+		chatMessageManager.queue(QueuedMessage.builder().type(ChatMessageType.GAMEMESSAGE).runeLiteFormattedMessage(message).build());
 	}
 
 	/**
@@ -498,7 +552,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 		LocalPoint at = player.getLocalLocation();
 		Diaries.Theme theme = Diaries.themeFor(c.region);
 		Particles p = overlay.getParticles();
-		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, theme.colour, SPARKLE_SIZE, SPARKLE_SECONDS);
+		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, colourFor(theme), SPARKLE_SIZE, SPARKLE_SECONDS);
 		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, SPARKLE_COUNT, effectSize());
 		overlay.addPop(new DiaryOverlay.Pop(-1, Diaries.popText(c), at.getX(), at.getY(), wv.getPlane(), seconds()));
 	}
