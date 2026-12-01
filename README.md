@@ -27,8 +27,19 @@ Achievement Diaries take a long time, and finishing one deserves a moment. Immer
 
 The game posts a chat message whenever you finish a diary task ("You have completed an easy task in the Varrock area") or a whole tier ("You have completed all of the easy tasks in the Varrock area"). Immersive Diaries reads that message to know the tier and the region, and plays the matching effect where you stand.
 
+## Styles
+
+Pick how the ceremony looks, with the Style buttons in the panel or in the settings:
+
+- **Classic:** one big moment: a glow around you, a ring across the ground and a burst of sparkles.
+- **Fireworks:** shells burst in the air around you one after another, each with a flash in your colour.
+- **Starfall:** a soft light above you, stars drifting slowly down, and motes rising from your feet.
+
+Every style works with your colour, the Effect size slider and the Ground rings switch.
+
 ## Sidebar panel
 
+- **Style buttons:** Classic, Fireworks or Starfall.
 - **Effect size slider:** make every effect smaller or bigger, from 25% to 300%.
 - **Preview a region:** plays a diary ceremony where you stand, a different region and tier each click, from Easy up to Elite, so you can see every style and size.
 - **Report bug** and **Suggest:** open a new GitHub issue. Bug reports come with the plugin version and a couple of questions filled in.
@@ -37,7 +48,7 @@ The game posts a chat message whenever you finish a diary task ("You have comple
 
 Settings are grouped into four sections:
 
-- **Ceremony:** Tier ceremony (on), Task sparkle (on), Scale with the tier (on), Effect size (25% to 300%, 100% by default, also a slider in the panel)
+- **Ceremony:** Tier ceremony (on), Task sparkle (on), Style (Classic, Fireworks or Starfall), Scale with the tier (on), Effect size (25% to 300%, 100% by default, also a slider in the panel)
 - **Look:** Use region colours (on), Your colour (used everywhere when region colours are off), Ground rings (on)
 - **Rewards:** Reward arrives (on)
 - **Messages and panel:** Region complete (on), Sidebar panel (on)

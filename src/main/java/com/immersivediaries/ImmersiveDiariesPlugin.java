@@ -85,17 +85,8 @@ public class ImmersiveDiariesPlugin extends Plugin
 	static final String PLUGIN_VERSION = "1.0.0";
 	/** Where the sidebar button sits among the others; higher goes lower down. */
 	static final int PANEL_PRIORITY = 9;
-	/** The tier ceremony: how high the glow sits, how big it is and how long it lasts. */
+	/** How high above you the glow sits, for the task sparkle. */
 	static final int GLOW_HEIGHT = 120;
-	static final float GLOW_SIZE = 220f;
-	static final double GLOW_SECONDS = 1.6;
-	/** The tier ceremony's ring: how wide it spreads and how long it lasts. */
-	static final float RING_SIZE = 260f;
-	static final double RING_SECONDS = 1.4;
-	/** How many of the region's main and extra particles, and glints, the ceremony makes at Normal. */
-	static final int MAIN_COUNT = 30;
-	static final int EXTRA_COUNT = 18;
-	static final int GLINT_COUNT = 16;
 	/** The task sparkle: a smaller glow, and fewer particles. */
 	static final float SPARKLE_SIZE = 90f;
 	static final double SPARKLE_SECONDS = 0.8;
@@ -462,10 +453,9 @@ public class ImmersiveDiariesPlugin extends Plugin
 	 * WHAT: The tier ceremony, in the region's style.
 	 * FUNCTION: Diaries.themeFor(c.region) picks the look, and size is the Effect size slider times Diaries.tierScale()
 	 * (if Scale with the tier is on), so Elite is much bigger than Easy. Finishing Elite with Region complete on uses
-	 * REGION_COMPLETE_SCALE instead, the biggest of all, and the pop reads "Varrock complete!". A GLOW and RIPPLE in the theme's colour, sized
-	 * by it, appear around you, then bursts of the theme's main particle (MAIN_COUNT) and extra particle (EXTRA_COUNT)
-	 * plus GLINT, their counts multiplied by size. p.rings follows the Ground rings setting, so the RIPPLE is skipped when
-	 * it's off. Diaries.popText(c) rises over you, like "Varrock Easy Diary complete!".
+	 * REGION_COMPLETE_SCALE instead, the biggest of all. Ceremonies.play() draws the style you picked (Classic,
+	 * Fireworks or Starfall) with the region's colour (or yours) and particles, and p.rings follows the Ground rings
+	 * setting. The pop reads \"Varrock Easy Diary complete!\", or \"Varrock complete!\" for a whole region.
 	 * WHY: Finishing a whole tier deserves a big moment that feels like the region.
 	 * PRE: Client thread.
 	 * POST: Particles and a pop are added.
@@ -489,11 +479,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 		int colour = colourFor(theme);
 		Particles p = overlay.getParticles();
 		p.rings = config.groundRings();
-		p.single(Particles.Kind.GLOW, at.getX(), at.getY(), GLOW_HEIGHT, colour, (float) (GLOW_SIZE * size), GLOW_SECONDS);
-		p.single(Particles.Kind.RIPPLE, at.getX(), at.getY(), 0, colour, (float) (RING_SIZE * size), RING_SECONDS);
-		p.burst(theme.main, at.getX(), at.getY(), GLOW_HEIGHT, MAIN_COUNT, size);
-		p.burst(theme.extra, at.getX(), at.getY(), GLOW_HEIGHT, EXTRA_COUNT, size);
-		p.burst(Particles.Kind.GLINT, at.getX(), at.getY(), GLOW_HEIGHT, GLINT_COUNT, size);
+		Ceremonies.play(config.effectStyle(), p, at.getX(), at.getY(), colour, size, theme.main, theme.extra);
 		String text = regionDone ? c.region + " complete!" : Diaries.popText(c);
 		overlay.addPop(new DiaryOverlay.Pop(-1, text, at.getX(), at.getY(), wv.getPlane(), seconds()));
 	}
