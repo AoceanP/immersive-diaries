@@ -29,6 +29,7 @@ import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import net.runelite.api.Actor;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -90,7 +91,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.0.0";
+	static final String PLUGIN_VERSION = "1.0.1";
 	/** Where the sidebar button sits among the others; higher goes lower down. */
 	static final int PANEL_PRIORITY = 9;
 	/** How high above you the glow sits, for the task sparkle. */
@@ -148,6 +149,7 @@ public class ImmersiveDiariesPlugin extends Plugin
 	private ChatMessageManager chatMessageManager;
 
 	private NavigationButton navButton;
+	private DiaryPanel panel;
 	private Props props;
 	// Your inventory last time, so a new diary reward can be spotted, and whether the bank is open (to skip withdrawals).
 	private Map<Integer, Integer> lastInventory;
@@ -255,11 +257,13 @@ public class ImmersiveDiariesPlugin extends Plugin
 		overlay.clear();
 		overlayManager.add(overlay);
 		BufferedImage icon = panelIcon();
+		overlay.getParticles().rings = config.groundRings();
+		panel = new DiaryPanel(this, config, configManager);
 		navButton = NavigationButton.builder()
 			.tooltip("Immersive Diaries")
 			.icon(icon)
 			.priority(PANEL_PRIORITY)
-			.panel(new DiaryPanel(this, config, configManager))
+			.panel(panel)
 			.build();
 		if (config.showPanel())
 		{
@@ -493,8 +497,9 @@ public class ImmersiveDiariesPlugin extends Plugin
 	}
 
 	/**
-	 * WHAT: Shows or hides the sidebar button when "Sidebar panel" changes.
-	 * FUNCTION: It ignores other plugins' settings (CONFIG_GROUP). For showPanel, clientToolbar.addNavigation() or
+	 * WHAT: Applies Ground rings at once, and shows or hides the sidebar button when "Sidebar panel" changes.
+	 * FUNCTION: It ignores other plugins' settings (CONFIG_GROUP). For groundRings, the particles' rings flag follows it
+	 * and the panel's switch is updated on Swing's thread. For showPanel, clientToolbar.addNavigation() or
 	 * removeNavigation() puts the button in or takes it out.
 	 * WHY: The setting should work straight away.
 	 * PRE: Any thread.
@@ -507,8 +512,23 @@ public class ImmersiveDiariesPlugin extends Plugin
 	{
 		safely("onConfigChanged", () ->
 		{
-			if (!ImmersiveDiariesConfig.CONFIG_GROUP.equals(event.getGroup()) || !"showPanel".equals(event.getKey())
-				|| navButton == null)
+			if (!ImmersiveDiariesConfig.CONFIG_GROUP.equals(event.getGroup()))
+			{
+				return;
+			}
+			if ("groundRings".equals(event.getKey()))
+			{
+				// Applies at once: new rings stop, rings already showing vanish, and the panel's switch agrees.
+				boolean on = config.groundRings();
+				overlay.getParticles().rings = on;
+				DiaryPanel shown = panel;
+				if (shown != null)
+				{
+					SwingUtilities.invokeLater(() -> safely("ring switch", () -> shown.showRings(on)));
+				}
+				return;
+			}
+			if (!"showPanel".equals(event.getKey()) || navButton == null)
 			{
 				return;
 			}
